@@ -1,0 +1,93 @@
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+# --- Split data ---
+X_train = X.values.reshape(-1,1)[:21].astype(float)
+X_test  = X.values.reshape(-1,1)[21:30].astype(float)
+Y_train = Y.values.reshape(-1,1)[:21].astype(float)
+Y_test  = Y.values.reshape(-1,1)[21:30].astype(float)
+
+# --- Standardize (fit only on training data) ---
+X_mean, X_std = X_train.mean(), X_train.std(ddof=0)
+Y_mean, Y_std = Y_train.mean(), Y_train.std(ddof=0)
+
+X_train_s = (X_train - X_mean) / X_std
+X_test_s  = (X_test  - X_mean) / X_std
+Y_train_s = (Y_train - Y_mean) / Y_std
+# (we’ll invert predictions back to original scale later)
+
+# --- Initialize parameters (use floats) ---
+m = 0.0
+c = 0.0
+n = X_train_s.shape[0]
+alpha = 0.01      # ok larger after scaling
+epochs = 5000
+
+def predicted_y(m, c, X):
+    return m * X + c
+
+def derivatives(y_pred, Y, X):
+    dm = (2.0/n) * np.sum((y_pred - Y) * X)
+    dc = (2.0/n) * np.sum(y_pred - Y)
+    return dm, dc
+
+def cost_function(y_pred, Y):
+    return np.mean((y_pred - Y) ** 2)
+
+# --- Training loop (on scaled data) ---
+training_loss = []
+for i in range(epochs):
+    y_pred_s = predicted_y(m, c, X_train_s)
+    dm, dc = derivatives(y_pred_s, Y_train_s, X_train_s)
+    m -= alpha * dm
+    c -= alpha * dc
+
+    loss = cost_function(y_pred_s, Y_train_s)
+    training_loss.append(loss)
+
+    if i % 1000 == 0:
+        print(f"Epoch {i}: m(scaled) = {m:.8f}, c(scaled) = {c:.8f}, loss(scaled) = {loss:.6f}")
+
+# --- Convert slope/intercept back to original scale ---
+m_orig = m * (Y_std / X_std)
+c_orig = c * Y_std + Y_mean - m_orig * X_mean
+print("\nConverted to original scale:")
+print(f"m_orig = {m_orig:.6f}")
+print(f"c_orig = {c_orig:.6f}")
+
+# --- Predictions on test (original scale) ---
+Y_pred = m_orig * X_test + c_orig
+
+# --- Optional: closed-form on original training data for quick comparison ---
+def add_bias(X):
+    return np.hstack([X, np.ones((X.shape[0], 1))])
+
+theta_closed = np.linalg.pinv(add_bias(X_train).T.dot(add_bias(X_train))).dot(add_bias(X_train).T).dot(Y_train)
+m_closed, c_closed = theta_closed.ravel()
+print("\nClosed-form (original data) params:")
+print(f"m_closed = {m_closed:.6f}")
+print(f"c_closed = {c_closed:.6f}")
+
+# --- Plot results (sorted for nice lines) ---
+idx = np.argsort(X_test.reshape(-1))
+plt.figure(figsize=(8,5))
+plt.scatter(X_test, Y_test, color='blue', label='Actual (test)', zorder=3)
+plt.plot(X_test[idx].reshape(-1), Y_pred[idx].reshape(-1), color='red', label='Predicted (GD, converted)', zorder=2)
+# closed-form line (for reference)
+Y_pred_closed = m_closed * X_test + c_closed
+#plt.plot(X_test[idx].reshape(-1), Y_pred_closed[idx].reshape(-1), color='orange', linestyle='--', label='Predicted (closed-form)', zorder=1)
+plt.xlabel('X')
+plt.ylabel('Y')
+plt.legend()
+plt.grid(True)
+plt.show()
+
+# --- Plot training loss (on scaled data) ---
+plt.figure(figsize=(7,4))
+plt.plot(training_loss)
+plt.xlabel('Epoch')
+plt.ylabel('MSE (scaled)')
+plt.title('Training Loss (scaled)')
+plt.grid(True)
+plt.show()
